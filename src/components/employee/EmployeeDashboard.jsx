@@ -157,8 +157,8 @@ const EmployeeDashboard = ({ currentUser }) => {
                         <div>
                             <label className={labelClass}>Request Type</label>
                             <select className={inputClass} value={att.attendenceType} onChange={e => setAtt({...att, attendenceType: e.target.value})}>
-                                <option value="ATTENDENCE">Attendance Adjustment</option>
-                                <option value="LEAVE">Leave Request</option>
+                                <option value="ATTENDENCE">Apply Attendance</option>
+                                <option value="LEAVE">Apply Leave </option>
                             </select>
                         </div>
 
