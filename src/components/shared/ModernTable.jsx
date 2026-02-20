@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatDate } from '../../utils/helpers.js' ; // Import Helper
 
 const ModernTable = ({ users, onEdit, onDelete }) => {
     return (
@@ -27,7 +28,8 @@ const ModernTable = ({ users, onEdit, onDelete }) => {
                                 </td>
                                 <td className="px-6 py-4 text-sm">{user.mobileNumber || "-"}</td>
                                 <td className="px-6 py-4 text-sm">{user.age || "-"}</td>
-                                <td className="px-6 py-4 text-sm">{user.joiningDate || "-"}</td>
+                                {/* UPDATED DATE FORMAT */}
+                                <td className="px-6 py-4 text-sm">{formatDate(user.joiningDate)}</td>
                                 <td className="px-6 py-4">
                                     <span className={`px-2 py-1 rounded text-xs font-bold 
                                         ${user.department === 'IT' ? 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-300' : 

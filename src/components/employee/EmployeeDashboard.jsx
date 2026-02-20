@@ -1,35 +1,49 @@
 import React, { useState, useEffect } from 'react';
-import { applyAttendance, submitFeedback, submitInfoRequest, getMyAttendance, checkAppliedDates } from '../../services/api';
-
-// Helper to calculate days
-const getDays = (start, end) => {
-    if (!start || !end) return 0;
-    const d1 = new Date(start);
-    const d2 = new Date(end);
-    return Math.ceil(Math.abs(d2 - d1) / (1000 * 60 * 60 * 24)) + 1;
-};
+import { 
+    applyAttendance, 
+    submitFeedback, 
+    submitInfoRequest, 
+    getMyAttendance, 
+    checkAppliedDates 
+} from '../../services/api';
+import { useNotification } from '../../context/NotificationContext';
+import { getDays, formatDate } from '../../utils/helpers';
 
 const EmployeeDashboard = ({ currentUser }) => {
+    const { notify } = useNotification();
     const uid = currentUser.user.userId;
+    
+    // --- State ---
     const [tab, setTab] = useState('history'); 
     const [history, setHistory] = useState([]);
     
+    // Removed userBalance state
+
     // Form States
-    const [att, setAtt] = useState({ attendenceType: 'ATTENDENCE', startDate: '', endDate: '', userRequestComment: '' });
+    const [att, setAtt] = useState({ 
+        attendenceType: 'ATTENDENCE', 
+        leaveCategory: 'CASUAL', // Default
+        startDate: '', 
+        endDate: '', 
+        userRequestComment: '' 
+    });
     const [feed, setFeed] = useState('');
     const [info, setInfo] = useState({ requestType: '', requestDescription: '' });
     const [appliedStatus, setAppliedStatus] = useState(null); 
 
-    // Data Loading
-    const loadHistory = () => {
-        getMyAttendance(uid)
-            .then(res => setHistory(res.data))
-            .catch(err => console.log("History load error (expected if empty):", err));
+    // --- Load Data (Only History now) ---
+    const loadData = async () => {
+        try {
+            const histRes = await getMyAttendance(uid);
+            setHistory(histRes.data);
+        } catch (err) { 
+            console.log("History load error:", err);
+        }
     };
     
-    useEffect(() => { loadHistory(); }, [uid]);
+    useEffect(() => { loadData(); }, [uid]);
 
-    // Live Date Validation
+    // --- Validation ---
     useEffect(() => {
         let isActive = true;
         if (att.startDate && att.endDate) {
@@ -45,37 +59,48 @@ const EmployeeDashboard = ({ currentUser }) => {
         }
     }, [att.startDate, att.endDate, uid]);
 
-    // Handlers
-    const handleApply = (e) => { 
+    // --- Handlers ---
+
+    const handleApply = async (e) => { 
         e.preventDefault(); 
-        if (appliedStatus === 'applied') return alert("Conflict detected!");
-        applyAttendance(uid, att).then(() => { 
-            alert("Application Submitted!"); 
-            loadHistory(); 
-            setAtt({ attendenceType: 'ATTENDENCE', startDate: '', endDate: '', userRequestComment: '' }); 
-            setTab('history'); 
-        }).catch(err => alert('Failed: ' + (err.response?.data || "Server Error"))); 
+        if (appliedStatus === 'applied') return notify("Conflict: Request already exists for these dates.", "error");
+        
+        try {
+            const payload = { ...att };
+            if (payload.attendenceType === 'ATTENDENCE') {
+                payload.leaveCategory = null;
+            }
+
+            await applyAttendance(uid, payload);
+            notify("Application Submitted Successfully!", "success");
+            loadData(); 
+            setAtt({ attendenceType: 'ATTENDENCE', leaveCategory: 'CASUAL', startDate: '', endDate: '', userRequestComment: '' }); 
+            setTab('history');
+        } catch (err) {
+            notify('Submission Failed: ' + (err.response?.data || "Server Error"), "error");
+        }
     };
 
-    const handleFeedback = (e) => { 
+    const handleFeedback = async (e) => { 
         e.preventDefault(); 
-        submitFeedback(uid, { feedback: feed }).then(() => { alert("Feedback Sent!"); setFeed(''); }); 
+        try { await submitFeedback(uid, { feedback: feed }); notify("Feedback Sent Successfully!", "success"); setFeed(''); } 
+        catch (err) { notify("Failed to send feedback", "error"); }
     };
 
-    const handleInfo = (e) => { 
+    const handleInfo = async (e) => { 
         e.preventDefault(); 
-        submitInfoRequest(uid, info).then(() => { alert("Request Sent!"); setInfo({requestType:'', requestDescription:''}); }); 
+        try { await submitInfoRequest(uid, info); notify("Request Sent Successfully!", "success"); setInfo({requestType:'', requestDescription:''}); } 
+        catch (err) { notify("Failed to submit request", "error"); }
     };
 
-    // UI Helpers
+    // --- Helpers ---
     const getStatusBadge = (status) => {
-        const config = {
-            APPROVED: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 border-green-200 dark:border-green-800',
-            REJECTED: 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800',
-            PENDING: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-300 border-yellow-200 dark:border-yellow-800'
+        const styles = {
+            APPROVED: 'bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-300',
+            REJECTED: 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-300',
+            PENDING: 'bg-yellow-100 text-yellow-800 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-300'
         };
-        const style = config[status] || config.PENDING;
-        return <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide border ${style}`}>{status || 'PENDING'}</span>;
+        return <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wide border ${styles[status] || styles.PENDING}`}>{status || 'PENDING'}</span>;
     };
 
     const inputClass = "w-full p-3 border rounded-lg bg-white dark:bg-[#2b2b2b] border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition-colors";
@@ -84,23 +109,24 @@ const EmployeeDashboard = ({ currentUser }) => {
     return (
         <div className="max-w-6xl mx-auto p-4 sm:p-6 lg:p-8">
             
+            {/* --- Header (Removed Balances) --- */}
             <div className="mb-8">
                 <h1 className="text-3xl font-bold text-gray-900 dark:text-white transition-colors">Employee Dashboard</h1>
                 <p className="text-gray-500 dark:text-gray-400 mt-1">Manage your activities and requests</p>
             </div>
 
-            {/* Navigation Tabs */}
+            {/* --- Tabs --- */}
             <div className="flex space-x-2 mb-8 overflow-x-auto border-b border-gray-200 dark:border-gray-700 pb-1">
                 {[
-                    { id: 'history', label: 'My Requests' },
-                    { id: 'apply', label: 'Apply Leave' },
-                    { id: 'feedback', label: 'Submit Feedback' },
+                    { id: 'history', label: `My Requests (${history.length})` },
+                    { id: 'apply', label: 'Attendance' },
+                    { id: 'feedback', label: 'Feedback' },
                     { id: 'info', label: 'Info Request' }
                 ].map((t) => (
                     <button 
                         key={t.id} 
                         onClick={() => setTab(t.id)}
-                        className={`px-4 py-2 font-medium text-sm rounded-t-lg transition-colors whitespace-nowrap ${
+                        className={`px-4 py-3 font-medium text-sm rounded-t-lg transition-colors whitespace-nowrap ${
                             tab === t.id 
                             ? 'bg-white dark:bg-[#1e1e1e] text-blue-600 dark:text-blue-400 border-b-2 border-blue-600 dark:border-blue-400' 
                             : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-[#252525]'
@@ -111,27 +137,28 @@ const EmployeeDashboard = ({ currentUser }) => {
                 ))}
             </div>
 
-            {/* Content Container */}
-            <div className="bg-white dark:bg-[#1e1e1e] rounded-xl shadow-lg p-6 border border-gray-200 dark:border-gray-700 transition-colors duration-200">
+            {/* --- Content Container --- */}
+            <div className="bg-white dark:bg-[#1e1e1e] rounded-xl shadow-lg p-6 border border-gray-200 dark:border-gray-700 transition-colors">
                 
                 {/* 1. History Tab */}
                 {tab === 'history' && (
                     <div className="space-y-4">
-                        <h2 className="text-xl font-bold text-gray-800 dark:text-white mb-4">Request History</h2>
                         {history.length === 0 ? (
                             <p className="text-gray-500 dark:text-gray-400 text-center py-8 border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-lg">No records found.</p>
                         ) : (
                             history.map(h => (
-                                <div key={h.requestId} className="flex flex-col md:flex-row justify-between items-start md:items-center p-5 border rounded-xl hover:bg-gray-50 dark:hover:bg-[#252525] border-gray-200 dark:border-gray-700 transition-colors duration-200">
-                                    <div className="mb-2 md:mb-0 w-full">
+                                <div key={h.requestId} className="flex flex-col md:flex-row justify-between items-start md:items-center p-5 border rounded-xl hover:bg-gray-50 dark:hover:bg-[#252525] border-gray-200 dark:border-gray-700 transition-colors">
+                                    <div className="w-full">
                                         <div className="flex justify-between items-center w-full mb-2">
-                                            <span className="font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider text-sm">{h.attendenceType}</span>
+                                            <span className="font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider text-sm">
+                                                {h.attendenceType} {h.leaveCategory ? `• ${h.leaveCategory}` : ''}
+                                            </span>
                                             {getStatusBadge(h.status)}
                                         </div>
                                         <div className="text-gray-600 dark:text-gray-300 text-sm flex items-center gap-2">
-                                            <span className="font-mono">{h.startDate}</span>
-                                            <span className="text-gray-400">➔</span>
-                                            <span className="font-mono">{h.endDate}</span>
+                                            <span className="font-mono">{formatDate(h.startDate)}</span> 
+                                            <span className="text-gray-400">➔</span> 
+                                            <span className="font-mono">{formatDate(h.endDate)}</span>
                                             <span className="ml-2 text-xs bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded text-gray-600 dark:text-gray-400 border border-gray-200 dark:border-gray-700">
                                                 {getDays(h.startDate, h.endDate)} Days
                                             </span>
@@ -152,14 +179,30 @@ const EmployeeDashboard = ({ currentUser }) => {
                 {/* 2. Apply Tab */}
                 {tab === 'apply' && (
                     <form onSubmit={handleApply} className="max-w-2xl mx-auto space-y-6 py-4">
-                        <h2 className="text-xl font-bold text-gray-800 dark:text-white mb-6 text-center">New Request Application</h2>
+                        <h2 className="text-xl font-bold text-center text-gray-800 dark:text-white mb-6">Apply Attendance</h2>
                         
-                        <div>
-                            <label className={labelClass}>Request Type</label>
-                            <select className={inputClass} value={att.attendenceType} onChange={e => setAtt({...att, attendenceType: e.target.value})}>
-                                <option value="ATTENDENCE">Apply Attendance</option>
-                                <option value="LEAVE">Apply Leave </option>
-                            </select>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            {/* Request Type */}
+                            <div>
+                                <label className={labelClass}>Request Type</label>
+                                <select className={inputClass} value={att.attendenceType} onChange={e => setAtt({...att, attendenceType: e.target.value})}>
+                                    <option value="ATTENDENCE">Attendance</option>
+                                    <option value="LEAVE">Leave</option>
+                                </select>
+                            </div>
+
+                            {/* Leave Category (Conditional) */}
+                            {att.attendenceType === 'LEAVE' && (
+                                <div>
+                                    <label className={labelClass}>Leave Category</label>
+                                    <select className={inputClass} value={att.leaveCategory} onChange={e => setAtt({...att, leaveCategory: e.target.value})}>
+                                        <option value="CASUAL">Casual Leave</option>
+                                        <option value="SICK">Sick Leave</option>
+                                        <option value="EARNED">Earned Leave</option>
+                                        <option value="LWP">Leave Without Pay</option>
+                                    </select>
+                                </div>
+                            )}
                         </div>
 
                         <div className="grid grid-cols-2 gap-6">
@@ -186,7 +229,7 @@ const EmployeeDashboard = ({ currentUser }) => {
 
                         <button 
                             disabled={appliedStatus === 'applied'}
-                            className={`w-full py-3 rounded-lg font-bold text-white shadow-md transition-all duration-200 transform hover:scale-[1.01] ${
+                            className={`w-full py-3 rounded-lg font-bold text-white shadow-md transition-all ${
                                 appliedStatus === 'applied' 
                                 ? 'bg-gray-400 cursor-not-allowed' 
                                 : 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600'
@@ -200,36 +243,30 @@ const EmployeeDashboard = ({ currentUser }) => {
                 {/* 3. Feedback Tab */}
                 {tab === 'feedback' && (
                     <form onSubmit={handleFeedback} className="max-w-2xl mx-auto space-y-6 py-4">
-                        <div className="text-center mb-6">
-                            <h2 className="text-xl font-bold text-gray-800 dark:text-white">Anonymous Feedback</h2>
-                            <p className="text-sm text-gray-500 dark:text-gray-400">Your thoughts help us improve.</p>
-                        </div>
+                        <h2 className="text-xl font-bold text-center text-gray-800 dark:text-white mb-4">   Feedback</h2>
                         <div>
                             <label className={labelClass}>Your Message</label>
-                            <textarea className={inputClass} rows="6" placeholder="Share your suggestions, concerns, or ideas..." value={feed} onChange={e => setFeed(e.target.value)} required />
+                            <textarea className={inputClass} rows="6" placeholder="Share your suggestions..." value={feed} onChange={e => setFeed(e.target.value)} required />
                         </div>
-                        <button className="w-full bg-purple-600 hover:bg-purple-700 dark:bg-purple-500 dark:hover:bg-purple-600 text-white font-bold py-3 rounded-lg shadow-md transition-all duration-200">
+                        <button className="w-full bg-purple-600 hover:bg-purple-700 dark:bg-purple-500 dark:hover:bg-purple-600 text-white font-bold py-3 rounded-lg shadow-md transition-all">
                             Send Feedback
                         </button>
                     </form>
                 )}
 
-                {/* 4. Info Request Tab */}
+                {/* 4. Info Tab */}
                 {tab === 'info' && (
                     <form onSubmit={handleInfo} className="max-w-2xl mx-auto space-y-6 py-4">
-                        <div className="text-center mb-6">
-                            <h2 className="text-xl font-bold text-gray-800 dark:text-white">Request Information</h2>
-                            <p className="text-sm text-gray-500 dark:text-gray-400">Need documents or clarifications? Ask here.</p>
-                        </div>
+                        <h2 className="text-xl font-bold text-center text-gray-800 dark:text-white mb-4">Request Information</h2>
                         <div>
                             <label className={labelClass}>Topic</label>
-                            <input className={inputClass} placeholder="e.g. Salary Slip, Tax Form, Policy Document" value={info.requestType} onChange={e => setInfo({...info, requestType: e.target.value})} required />
+                            <input className={inputClass} placeholder="e.g. Salary Slip, Tax Form" value={info.requestType} onChange={e => setInfo({...info, requestType: e.target.value})} required />
                         </div>
                         <div>
                             <label className={labelClass}>Description</label>
                             <textarea className={inputClass} rows="4" placeholder="Describe exactly what you need..." value={info.requestDescription} onChange={e => setInfo({...info, requestDescription: e.target.value})} required />
                         </div>
-                        <button className="w-full bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white font-bold py-3 rounded-lg shadow-md transition-all duration-200">
+                        <button className="w-full bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 text-white font-bold py-3 rounded-lg shadow-md transition-all">
                             Submit Request
                         </button>
                     </form>
